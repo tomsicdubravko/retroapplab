@@ -888,7 +888,7 @@ function parsePKPages(pages){return pages.some(items=>items.some(i=>/PODACI O OS
   btnNext=el('button',{type:'button',class:'wbtn pri'},'Dalje →');btnNext.onclick=()=>cur<STEPS.length-1?go(cur+1):wizClose();
   left.append(close);right.append(btnBack,btnNext);ft.append(left,right);
   box.append(hd,body,ft);ov.append(box);document.body.append(ov);
-  ov.addEventListener('keydown',e=>{if(e.key==='Escape')wizClose();});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&ov&&!ov.hidden)wizClose();});
  }
  function paintSteps(){stepsEl.replaceChildren(...STEPS.map((s,i)=>{const li=el('li',{class:i===cur?'on':(i<cur?'done':'')},(i+1)+'. '+s.t);li.onclick=()=>go(i);return li;}));btnBack.hidden=cur===0;btnNext.textContent=cur===STEPS.length-1?'Završi':'Dalje →';}
  function go(i){if(i<0||i>=STEPS.length)return;restore();cur=i;body.replaceChildren();paintSteps();STEPS[i].build(body);body.scrollTop=0;}
