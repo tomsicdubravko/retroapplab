@@ -99,6 +99,11 @@ button:focus-visible{outline:2px solid #3478c7;outline-offset:2px}
   <p class="card-desc">PDF knjige primitaka i izdataka za 2026. Iz zaglavlja se upisuju obveznik, OIB, adresa, razdoblje i djelatnost, a zbrojevi stupaca odmah se prenose u P-PPI, iz njega u DOH i TZ1. Provjerite iznos amortizacije.</p>
   <div class="ppi-pdf-import"><label for="ppi-pdf-file"><strong>Učitaj PDF knjige primitaka i izdataka</strong></label><input id="ppi-pdf-file" type="file" accept="application/pdf,.pdf" aria-label="Učitaj PDF knjige primitaka i izdataka"><p id="ppi-pdf-status" role="status"></p><div id="ppi-pdf-preview" hidden><label for="ppi-pdf-amort">Amortizacija sadržana u stupcu 12 (provjerite iznos)</label><input id="ppi-pdf-amort" type="text" inputmode="decimal"><p>III.3. preuzima stupac 12 umanjen za amortizaciju; amortizacija ide u III.4. Ostala polja koja nisu navedena u pregledu ostaju za ručni unos.</p><table aria-label="Pregled uvoza PDF-a"><thead><tr><th>Polje P-PPI</th><th>Stupac PDF-a</th><th>Iznos (€)</th></tr></thead><tbody id="ppi-pdf-mapped"></tbody></table><p id="ppi-pdf-check"></p><button id="ppi-pdf-apply" type="button">Prenesi u P-PPI</button> <button id="ppi-pdf-cancel" type="button">Odustani</button></div></div>
  </article>
+<article class="import-card" aria-labelledby="bil-card-title">
+  <h4 id="bil-card-title">Bilanca</h4>
+  <p class="card-desc">PDF bilance analitike za 2026. U P-PPI se upisuju amortizacija (III.4.), polog utrška (V.2.1. i 2.2.) te primljeni krediti i zajmovi (V.2.3. i 2.4.), ako su ta konta u bilanci.</p>
+  <div class="ppi-pdf-import"><input id="bil-pdf-file" type="file" accept="application/pdf,.pdf" aria-label="Učitaj PDF bilance"><p id="bil-pdf-status" role="status"></p><table id="bil-pdf-table" aria-label="Pregled uvoza bilance" hidden><thead><tr><th>Polje P-PPI</th><th>Iz bilance</th><th>Iznos (€)</th></tr></thead><tbody></tbody></table></div>
+ </article>
 </div>
 <div class="start-bottom">
  <div>
@@ -278,7 +283,7 @@ const ppiPdfFormat=new Intl.NumberFormat('hr-HR',{minimumFractionDigits:2,maximu
 async function loadPpiPdfLibrary(){if(!ppiPdfLibraryPromise)ppiPdfLibraryPromise=(async()=>{const read=id=>Uint8Array.from(atob(document.getElementById(id).textContent.trim()),c=>c.charCodeAt(0));const libraryURL=URL.createObjectURL(new Blob([read('ppi-pdf-library')],{type:'text/javascript'}));const pdfjs=await import(libraryURL);pdfjs.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob([read('ppi-pdf-worker')],{type:'text/javascript'}));return pdfjs})();return ppiPdfLibraryPromise;}
 function clearPpiPdfImport(){ppiPdfTicket++;ppiPdfState=null;document.querySelector('#ppi-pdf-apply').textContent='Prenesi u P-PPI';document.querySelector('#ppi-pdf-file').value='';document.querySelector('#ppi-pdf-preview').hidden=true;document.querySelector('#ppi-pdf-status').textContent='';document.querySelector('#ppi-pdf-amort').value='';}
 function refreshPpiPdfPreview(){if(!ppiPdfState)return;const amount=parseInput(document.querySelector('#ppi-pdf-amort').value);const body=document.querySelector('#ppi-pdf-mapped');body.replaceChildren();const apply=document.querySelector('#ppi-pdf-apply');if(typeof amount!=='number'){apply.disabled=true;document.querySelector('#ppi-pdf-check').textContent='Provjerite i unesite amortizaciju; upišite 0 ako je nema.';return;}const mapped=ledgerToPpi(ppiPdfState.columns,amount);for(const row of mapped){const tr=document.createElement('tr');for(const text of [row.label,String(row.column),ppiPdfFormat.format(row.value)]){const td=document.createElement('td');td.textContent=text;tr.append(td)}body.append(tr)}const c=ppiPdfState.columns;const ppiExpenses=c[10]+c[11]+c[12]-amount-c[13]-c[14];document.querySelector('#ppi-pdf-check').textContent='Kontrola: stupac 9 (ukupni primici) '+ppiPdfFormat.format(c[9])+' €. Stupac 15 (dopušteni izdaci u PDF-u) '+ppiPdfFormat.format(c[15])+' €. P-PPI prema postojećoj formuli III.9 daje '+ppiPdfFormat.format(ppiExpenses)+' €.'+(Math.abs(ppiExpenses-c[15])>0.02?' Postoji razlika: provjerite amortizaciju i raspored izdataka prije prijenosa.':'');apply.disabled=false;}
-document.querySelector('#ppi-pdf-file').addEventListener('change',async event=>{const file=event.target.files[0];if(!file)return;const ticket=++ppiPdfTicket;ppiPdfState=null;document.querySelector('#ppi-pdf-preview').hidden=true;const status=document.querySelector('#ppi-pdf-status');status.textContent='Čitam PDF…';let pdf=null;try{const pdfjs=await loadPpiPdfLibrary();pdf=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),useSystemFonts:true,disableFontFace:true}).promise;const pages=[];for(let n=1;n<=pdf.numPages;n++){if(ticket!==ppiPdfTicket)return;const page=await pdf.getPage(n);const viewport=page.getViewport({scale:1});const text=await page.getTextContent();pages.push(text.items.filter(i=>typeof i.str==='string').map(i=>{const pos=pdfjs.Util.transform(viewport.transform,i.transform);return {str:i.str,x:pos[4],y:pos[5]}}));status.textContent='Čitam stranicu '+n+' od '+pdf.numPages+'…'}if(ticket!==ppiPdfTicket)return;ppiPdfState=parseLedgerPages(pages);document.querySelector('#ppi-pdf-amort').value=ppiPdfFormat.format(ppiPdfState.amortFound?ppiPdfState.amortization:0);status.textContent='Očitano iz „'+file.name+'”, završni zbroj na stranici '+ppiPdfState.page+'. Provjerite mapiranje pa kliknite Prenesi u P-PPI.';document.querySelector('#ppi-pdf-preview').hidden=false;refreshPpiPdfPreview();if(window.kpiAfterParse)window.kpiAfterParse(pages,file.name);}catch(error){if(ticket===ppiPdfTicket)status.textContent='Učitavanje nije izvršeno: '+(error.message||String(error));}finally{if(pdf)await pdf.destroy();}});
+document.querySelector('#ppi-pdf-file').addEventListener('change',async event=>{const file=event.target.files[0];if(!file)return;const ticket=++ppiPdfTicket;ppiPdfState=null;document.querySelector('#ppi-pdf-preview').hidden=true;const status=document.querySelector('#ppi-pdf-status');status.textContent='Čitam PDF…';let pdf=null;try{const pdfjs=await loadPpiPdfLibrary();pdf=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),useSystemFonts:true,disableFontFace:true}).promise;const pages=[];for(let n=1;n<=pdf.numPages;n++){if(ticket!==ppiPdfTicket)return;const page=await pdf.getPage(n);const viewport=page.getViewport({scale:1});const text=await page.getTextContent();pages.push(text.items.filter(i=>typeof i.str==='string').map(i=>{const pos=pdfjs.Util.transform(viewport.transform,i.transform);return {str:i.str,x:pos[4],y:pos[5]}}));status.textContent='Čitam stranicu '+n+' od '+pdf.numPages+'…'}if(ticket!==ppiPdfTicket)return;ppiPdfState=parseLedgerPages(pages);document.querySelector('#ppi-pdf-amort').value=ppiPdfFormat.format(ppiPdfState.amortFound?ppiPdfState.amortization:0);status.textContent='Očitano iz „'+file.name+'”, završni zbroj na stranici '+ppiPdfState.page+'. Provjerite mapiranje pa kliknite Prenesi u P-PPI.';document.querySelector('#ppi-pdf-preview').hidden=false;refreshPpiPdfPreview();if(window.kpiAfterParse)window.kpiAfterParse(pages,file.name);if(window.bilReapplyAmort)window.bilReapplyAmort();}catch(error){if(ticket===ppiPdfTicket)status.textContent='Učitavanje nije izvršeno: '+(error.message||String(error));}finally{if(pdf)await pdf.destroy();}});
 document.querySelector('#ppi-pdf-amort').addEventListener('input',refreshPpiPdfPreview);
 document.querySelector('#ppi-pdf-apply').addEventListener('click',()=>{if(!ppiPdfState)return;const amount=parseInput(document.querySelector('#ppi-pdf-amort').value);if(typeof amount!=='number')return;const rows=ledgerToPpi(ppiPdfState.columns,amount);for(const row of rows){const field=document.querySelector('input[data-key="12:'+(row.row-1)+':3"]');if(!field)throw new Error('Nedostaje P-PPI polje '+row.row);field.value=ppiPdfFormat.format(row.value);}formatAllMoneyInputs();document.querySelector('#ppi-pdf-status').textContent='Preneseno '+rows.length+' iznosa u P-PPI. DOH i TZ1 ažurirani su. Ostala polja i osobni podaci ostali su sačuvani.';});
 document.querySelector('#ppi-pdf-cancel').addEventListener('click',clearPpiPdfImport);
@@ -748,7 +753,7 @@ function parsePKPages(pages){return pages.some(items=>items.some(i=>/PODACI O OS
 // Čarobnjak, zaglavlje knjige primitaka i izdataka, gumbi Odaberi dokument
 (function(){
 // ===== Odaberi dokument: jednaki gumbi umjesto preglednikovog "Choose File" =====
- const FILE_IDS=[['pk-pdf-file','Odaberi dokument'],['ip-pdf-file','Odaberi dokumente'],['ppi-pdf-file','Odaberi dokument']];
+ const FILE_IDS=[['pk-pdf-file','Odaberi dokument'],['ip-pdf-file','Odaberi dokumente'],['ppi-pdf-file','Odaberi dokument'],['bil-pdf-file','Odaberi dokument']];
  const NONE='Dokument nije odabran';
  for(const [id,text] of FILE_IDS){
   const inp=document.getElementById(id);if(!inp||inp.dataset.fp)continue;inp.dataset.fp='1';inp.classList.add('fp-input');
@@ -820,7 +825,7 @@ function parsePKPages(pages){return pages.some(items=>items.some(i=>/PODACI O OS
   const fmt=n=>new Intl.NumberFormat('hr-HR',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n||0);
   const c=ppiPdfState?ppiPdfState.columns:{};
   const hd=[h.obrt&&('obrt: '+h.obrt),h.oib&&('OIB '+h.oib+(h.oibValid===false?' (kontrolna znamenka ne odgovara!)':'')),h.nkd&&('djelatnost '+h.nkd),h.od&&('razdoblje '+h.od+'–'+h.do)].filter(Boolean).join(', ');
-  status.textContent='Očitano iz „'+fileName+'”'+(hd?' – '+hd:'')+'. Zbrojevi su preneseni u P-PPI (ukupni primici '+fmt(c[9])+' €, dopušteni izdaci '+fmt(c[15])+' €), a iz njega u DOH i TZ1.'+(r.filled.length?' U Osnovne podatke upisano: '+r.filled.join(', ')+'.':' Osnovni podaci su već bili upisani i nisu mijenjani.')+(ppiPdfState&&ppiPdfState.amortFound?'':' Amortizacija nije pronađena (0); ako je ima, upišite je ispod i kliknite Prenesi u P-PPI.');
+  status.textContent='Očitano iz „'+fileName+'”'+(hd?' – '+hd:'')+'. Zbrojevi su preneseni u P-PPI (ukupni primici '+fmt(c[9])+' €, dopušteni izdaci '+fmt(c[15])+' €), a iz njega u DOH i TZ1.'+(r.filled.length?' U Osnovne podatke upisano: '+r.filled.join(', ')+'.':' Osnovni podaci su već bili upisani i nisu mijenjani.')+(ppiPdfState&&ppiPdfState.amortFound?'':(window.__bilAmort!=null?' Amortizacija je preuzeta iz bilance ('+fmt(window.__bilAmort)+' €).':' Amortizacija nije pronađena u knjizi; učitajte bilancu ili je upišite ispod i kliknite Prenesi u P-PPI.'));
   $('ppi-pdf-apply').textContent='Prenesi ponovno u P-PPI';
  };
 
@@ -867,7 +872,7 @@ function parsePKPages(pages){return pages.some(items=>items.some(i=>/PODACI O OS
 
  const STEPS=[
   {t:'Klijent',build:stepClient},
-  {t:'Knjiga primitaka i izdataka',build:stepCard('ppi-card-title','Učitajte PDF knjige primitaka i izdataka (KPI). Iz zaglavlja se upisuju obveznik, OIB, adresa, razdoblje i djelatnost, a zbrojevi stupaca odmah idu u P-PPI, DOH i TZ1.',()=>ppiPdfState?['ok','Knjiga je učitana i prenesena u P-PPI.']:null)},
+  {t:'Knjiga i bilanca',build:stepCard(['ppi-card-title','bil-card-title'],'Učitajte PDF knjige primitaka i izdataka. Iz zaglavlja se upisuju obveznik, OIB, adresa, razdoblje i djelatnost, a zbrojevi stupaca odmah idu u P-PPI, DOH i TZ1. Zatim učitajte bilancu: iz nje se upisuju amortizacija, polog utrška te primljeni krediti i zajmovi (P-PPI V.).',()=>ppiPdfState?['ok','Knjiga je učitana i prenesena u P-PPI.']:null)},
   {t:'PK kartica',build:stepCard('pk-card-title','Učitajte PK karticu (ili zahtjev za izmjenu) s ePorezne. Provjerite članove pa kliknite Prenesi. Ako obveznik nema uzdržavanih članova, preskočite korak.')},
   {t:'IP obrasci',build:stepCard('ip-card-title','Ako je obveznik imao plaću ili mirovinu, učitajte IP obrasce ili zbrojni pregled IP1/IP2 (može više datoteka odjednom), pa kliknite Prenesi u DOH. Inače preskočite korak.')},
   {t:'Osnovni podaci',build:stepBasic},
@@ -908,7 +913,7 @@ function parsePKPages(pages){return pages.some(items=>items.some(i=>/PODACI O OS
  }
  function stepCard(titleId,lead,check){return b=>{
   b.append(el('p',{class:'wiz-lead'},lead));
-  const card=$(titleId)&&$(titleId).closest('.import-card');moveIn(card,b);
+  for(const id of [].concat(titleId)){const card=$(id)&&$(id).closest('.import-card');if(card){const h=document.createElement('h3');h.textContent=$(id).textContent;h.style.cssText='margin:14px 0 4px;font-size:16px;color:#213b5a';if([].concat(titleId).length>1)b.append(h);moveIn(card,b);}}
   const r=check&&check();if(r)b.prepend(el('div',{class:'wiz-'+r[0]},r[1]));
  };}
  function stepBasic(b){
@@ -963,6 +968,68 @@ function parsePKPages(pages){return pages.some(items=>items.some(i=>/PODACI O OS
  if(sw&&!$('wiz-start')){const box=el('div',{id:'wiz-start',class:'wiz-big',style:'margin:0 0 16px'});const bb=el('button',{type:'button'},'<b>Čarobnjak</b>Vodi vas korak po korak: klijent, knjiga primitaka i izdataka, PK kartica, IP obrasci, osnovni podaci, TZ1 i izvoz XML-a.');bb.onclick=wizOpen;box.append(bb);const h=document.querySelector('#sheet-start .start-h');(h||sw).before(box);}
  // nakon učitavanja JSON-a u čarobnjaku idi na sljedeći korak
  const ja=$('json-apply');if(ja)ja.addEventListener('click',()=>{if(ov&&!ov.hidden&&cur===0)setTimeout(()=>go(1),50);});
+})();
+
+(function(){
+ const $=id=>document.getElementById(id);
+ const fmt=n=>new Intl.NumberFormat('hr-HR',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n||0);
+ const num=t=>Number(t.replace(/\./g,'').replace(',','.'));
+ // ===== Izvori podataka u P-PPI: skriveni, otvaraju se na klik =====
+ const NOTES={12:'Knjiga: zbroj stupca 5',13:'Knjiga: zbroj stupca 6',14:'Knjiga: zbroj stupca 7',17:'Knjiga: zbroj stupca 8',20:'Knjiga: zbroj stupca 10',21:'Knjiga: zbroj stupca 11',22:'Knjiga: stupac 12 umanjen za amortizaciju',23:'Bilanca: konto 430, dugovni promet (ili AMO stavke u knjizi)',26:'Knjiga: zbroj stupca 13',27:'Knjiga: zbroj stupca 14',31:'Upisuje se ručno',33:'Bilanca: konto 100901, dugovni promet (polog utrška)',34:'Bilanca: konto 102, početno stanje (gotovina na 1. 1.)',35:'Bilanca: konta 250 i 952, potražni promet',36:'Bilanca: konta 256 i 951, potražni promet',37:'Upisuje se ručno',38:'Upisuje se ručno'};
+ const sh=$('sheet-12');
+ if(sh){
+  for(const [r,t] of Object.entries(NOTES)){const td=sh.querySelector('td[data-cell="'+r+':6"]');if(td){td.textContent=t;td.classList.add('ppi-src');}try{const k='12:'+(r-1)+':5';if(k in workbookData.values||td)workbookData.values[k]=t;}catch(e){}}
+  const b=document.createElement('button');b.type='button';b.className='link-btn print-hide';b.id='ppi-src-toggle';b.textContent='Prikaži odakle se podaci preuzimaju';
+  b.onclick=()=>{const on=sh.classList.toggle('src-on');b.textContent=on?'Sakrij odakle se podaci preuzimaju':'Prikaži odakle se podaci preuzimaju';};
+  const p=document.createElement('p');p.className='print-hide';p.append(b);sh.querySelector('.table-wrap').before(p);
+  const st=document.createElement('style');st.textContent='#sheet-12:not(.src-on) td.ppi-src{visibility:hidden}#sheet-12 td.ppi-src{color:#59697b;font-size:12px}#ppi-src-toggle{font-size:14px}';document.head.append(st);
+ }
+ // ===== Bilanca analitike (PDF) =====
+ const RULES=[
+  {id:'amort',label:'III.4. Izdaci otpisa (amortizacija)',key:'12:22:3',konta:['430'],col:2,src:'konto 430, dugovni promet'},
+  {label:'V.2.1. Polog utrška iskazan pod II.1.',key:'12:32:3',konta:['100901'],col:2,src:'konto 100901, dugovni promet'},
+  {label:'V.2.2. Polog utrška iz ranijeg razdoblja',key:'12:33:3',konta:['102'],col:0,src:'konto 102, početno stanje'},
+  {label:'V.2.3. Primljeni iznos kredita',key:'12:34:3',konta:['250','952'],col:3,src:'konta 250 i 952, potražni promet'},
+  {label:'V.2.4. Primljeni iznos zajmova',key:'12:35:3',konta:['256','951'],col:3,src:'konta 256 i 951, potražni promet'}];
+ window.BIL_RULES=RULES;
+ async function readPages(file){
+  const pdfjs=await loadPpiPdfLibrary();const pdf=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),useSystemFonts:true,disableFontFace:true}).promise;const out=[];
+  for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n);const vp=page.getViewport({scale:1});const t=await page.getTextContent();
+   const items=t.items.filter(i=>typeof i.str==='string'&&i.str.trim()).map(i=>{const p=pdfjs.Util.transform(vp.transform,i.transform);return {x:p[4],y:p[5],str:i.str};});
+   const rows=[];for(const it of items.sort((a,b)=>a.y-b.y||a.x-b.x)){let r=rows.find(r=>Math.abs(r.y-it.y)<2.5);if(!r){r={y:it.y,items:[]};rows.push(r);}r.items.push(it);}
+   out.push(rows.sort((a,b)=>a.y-b.y).map(r=>r.items.sort((a,b)=>a.x-b.x).map(i=>i.str.trim()).join(' ')).join('\n'));}
+  return out.join('\n');
+ }
+ const AM='-?\\d{1,3}(?:\\.\\d{3})*,\\d{2}';
+ function parseBilanca(text){
+  const t=text.replace(/\s+/g,' ');const re=new RegExp('(?:^| )(\\d{6}) (.+?) ('+AM+') ('+AM+') ('+AM+') ('+AM+') ('+AM+') ('+AM+')(?= |$)','g');
+  const leaves=new Map();let m;while((m=re.exec(t))){if(!leaves.has(m[1]))leaves.set(m[1],{k:m[1],name:m[2].trim(),v:[3,4,5,6,7,8].map(i=>num(m[i]))});}
+  const tot=t.match(new RegExp('PROMET U RAZDOBLJU:? ('+AM+') ('+AM+') ('+AM+') ('+AM+')'));
+  return {leaves:[...leaves.values()],total:tot?[num(tot[1]),num(tot[2]),num(tot[3]),num(tot[4])]:null,isBil:/BILANCA/i.test(t)};
+ }
+ window.parseBilanca=parseBilanca;
+ function compute(b){return RULES.map(r=>{const hits=b.leaves.filter(l=>r.konta.some(k=>l.k.startsWith(k)));return {...r,hits,found:hits.length>0,value:Math.round(hits.reduce((s,l)=>s+l.v[r.col],0)*100)/100};});}
+ function setKey(key,v){const e=document.querySelector('input[data-key="'+key+'"]');if(!e)return;e.value=fmt(v);e.dispatchEvent(new Event('input',{bubbles:true}));}
+ window.__bilAmort=null;
+ function apply(res){
+  const done=[];
+  for(const r of res){if(!r.found)continue;
+   if(r.id==='amort'){window.__bilAmort=r.value;
+    if(typeof ppiPdfState!=='undefined'&&ppiPdfState&&ppiPdfState.amortFound){done.push(r.label+': ostaje iz knjige ('+fmt(ppiPdfState.amortization)+' €)'+(Math.abs(ppiPdfState.amortization-r.value)>0.005?', a u bilanci je '+fmt(r.value)+' € – provjerite':''));continue;}}
+   setKey(r.key,r.value);done.push(r.label+' '+fmt(r.value)+' €');}
+  if(typeof recalculatePage==='function')recalculatePage();return done;
+ }
+ window.bilReapplyAmort=function(){if(window.__bilAmort!=null&&!(ppiPdfState&&ppiPdfState.amortFound))setKey('12:22:3',window.__bilAmort);};
+ const inp=$('bil-pdf-file');if(!inp)return;
+ inp.addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;const st=$('bil-pdf-status'),tb=$('bil-pdf-table');st.textContent='Čitam PDF…';tb.hidden=true;
+  try{const b=parseBilanca(await readPages(file));
+   if(!b.leaves.length){st.textContent='U „'+file.name+'” nisam pronašao konta bilance (šesteroznamenkasta analitika). Je li to bilanca analitike iz PSPneta?';return;}
+   let chk='';if(b.total){const sp=b.leaves.reduce((s,l)=>s+l.v[2],0);chk=Math.abs(sp-b.total[2])<0.05?' Zbroj prometa odgovara ukupnom ('+fmt(b.total[2])+' €).':' Pažnja: zbroj pročitanih konta ('+fmt(sp)+' €) ne odgovara ukupnom prometu ('+fmt(b.total[2])+' €), možda nisu pročitana sva konta.';}
+   const res=compute(b);const done=apply(res);
+   tb.querySelector('tbody').replaceChildren(...res.map(r=>{const tr=document.createElement('tr');for(const v of [r.label,r.src,r.found?fmt(r.value):'nema konta']){const td=document.createElement('td');td.textContent=v;tr.append(td);}return tr;}));tb.hidden=false;
+   st.textContent='Očitano iz „'+file.name+'” ('+b.leaves.length+' konta).'+chk+(done.length?' Upisano u P-PPI: '+done.join('; ')+'.':' Nijedno od konta za P-PPI nije u bilanci, pa ništa nije upisano.')+' Polja za koja nema konta ostaju kako jesu.';
+  }catch(err){st.textContent='PDF nije moguće pročitati: '+(err&&err.message||err);}
+ });
 })();
 </script><script src="../gfi/vendor/supabase.js"></script>
 <script>
@@ -1087,7 +1154,7 @@ function parsePKPages(pages){return pages.some(items=>items.some(i=>/PODACI O OS
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('../sw.js').catch(() => {});
 })();
 </script>
-<script src="../zaglavlje.js" data-app="DOH" data-verzija="2026-12-07"></script><script>
+<script src="../zaglavlje.js" data-app="DOH" data-verzija="2026-12-10"></script><script>
 /* doh-raspored.js: obrasci STR. 1-9 složeni po širinama stupaca, visinama redova i području ispisa iz FINA/Porezne Excel datoteke */
 (function () {
   'use strict';
